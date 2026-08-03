@@ -1,0 +1,120 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  PATIENT
+  DOCTOR
+  STAFF
+}
+
+enum SlotStatus {
+  AVAILABLE
+  LOCKED
+  BOOKED
+  CANCELLED
+}
+
+enum AppointmentStatus {
+  PENDING
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  phone        String?
+  role         UserRole @default(PATIENT)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  doctorProfile       DoctorProfile?
+  patientAppointments Appointment[]  @relation("PatientAppointments")
+
+  @@index([email])
+}
+
+model DoctorProfile {
+  id                  String @id @default(uuid())
+  userId              String @unique
+  user                User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  specialization      String
+  consultationFee     Float
+  slotDurationMinutes Int    @default(15)
+  timeZone            String @default("Asia/Dhaka")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  schedules    DoctorSchedule[]
+  slots        AppointmentSlot[]
+  appointments Appointment[]     @relation("DoctorAppointments")
+
+  @@index([specialization])
+}
+
+model DoctorSchedule {
+  id        String        @id @default(uuid())
+  doctorId  String
+  doctor    DoctorProfile @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  dayOfWeek Int // 0 = Sunday, 1 = Monday, ..., 6 = Saturday
+  startTime String // Format "HH:mm" e.g. "09:00"
+  endTime   String // Format "HH:mm" e.g. "17:00"
+  isActive  Boolean       @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([doctorId, dayOfWeek])
+}
+
+model AppointmentSlot {
+  id            String        @id @default(uuid())
+  doctorId      String
+  doctor        DoctorProfile @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  startTime     DateTime // STRICT UTC TIMESTAMP
+  endTime       DateTime // STRICT UTC TIMESTAMP
+  status        SlotStatus    @default(AVAILABLE)
+  lockKey       String? // Unique token stored during distributed lock
+  lockExpiresAt DateTime? // UTC timestamp when lock automatically expires
+  version       Int           @default(0) // Optimistic Concurrency Control counter
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  appointment Appointment?
+
+  // Prevents overlapping slot generation for the same doctor at the exact UTC start time
+  @@unique([doctorId, startTime])
+  // High-performance search index for available slots in date range
+  @@index([doctorId, startTime, status])
+}
+
+model Appointment {
+  id             String            @id @default(uuid())
+  slotId         String            @unique
+  slot           AppointmentSlot   @relation(fields: [slotId], references: [id], onDelete: Restrict)
+  patientId      String
+  patient        User              @relation("PatientAppointments", fields: [patientId], references: [id], onDelete: Cascade)
+  doctorId       String
+  doctor         DoctorProfile     @relation("DoctorAppointments", fields: [doctorId], references: [id], onDelete: Cascade)
+  status         AppointmentStatus @default(PENDING)
+  totalAmount    Float
+  idempotencyKey String            @unique // Webhook idempotency protection
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([patientId, status])
+  @@index([doctorId, status])
+}

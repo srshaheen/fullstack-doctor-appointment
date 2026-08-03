@@ -1,11 +1,11 @@
 export type ActionSuccess<T> = {
-  succes: true;
+  success: true;
   data?: T;
   message?: string;
 };
 
 export type ActionError = {
-  succes: false;
+  success: false;
   error: string;
   fieldErrors?: Partial<Record<string, string[]>>;
 };
